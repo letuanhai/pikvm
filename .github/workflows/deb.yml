@@ -1,0 +1,56 @@
+# Build + test the Pi Zero W .debs (deb/) and publish them as a GitHub Release.
+# Release: bump DEB_REV in deb/versions, commit, then: git tag v<KVMD_VER>-<DEB_REV> && git push origin <tag>
+name: deb
+
+on:
+  push:
+    tags: ["v*-zerow*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches deb/versions
+        run: |
+          . deb/versions
+          want="v$KVMD_VER-$DEB_REV"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "::error::tag $GITHUB_REF_NAME, but deb/versions says $want"; exit 1; }
+
+      - name: Install build tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q qemu-user-static mmdebstrap arch-test
+
+      - name: Build rootfs (Raspberry Pi OS trixie armv6)
+        run: deb/rootfs.sh
+
+      - name: Build debs
+        run: deb/build.sh
+
+      - name: Test under emulation (ARM1176)
+        run: deb/test.sh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . deb/versions
+          cd deb/out
+          # Fixed names so .../releases/latest/download/kvmd.deb always points at the newest build
+          cp kvmd_*_all.deb kvmd.deb
+          cp ustreamer_*_armhf.deb ustreamer.deb
+          sha256sum kvmd.deb ustreamer.deb > SHA256SUMS
+          cat > notes.md <<EOF
+          kvmd $KVMD_VER-$DEB_REV + ustreamer $USTREAMER_VER-$DEB_REV for Raspberry Pi OS Lite 32-bit (trixie) on a Pi Zero W.
+
+          \`\`\`sh
+          cd /tmp && curl -fsSL --remote-name-all "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/{kvmd.deb,ustreamer.deb,SHA256SUMS}"
+          sha256sum -c SHA256SUMS && sudo apt install ./ustreamer.deb ./kvmd.deb
+          \`\`\`
+          EOF
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            kvmd.deb ustreamer.deb SHA256SUMS

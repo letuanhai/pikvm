@@ -2,11 +2,11 @@
 # Runs inside the rpios-trixie-armv6-build container. Builds ustreamer and kvmd .debs into /out.
 set -euo pipefail
 
-: "${KVMD_VER:?}" "${USTREAMER_VER:?}" "${PACKAGES_COMMIT:?}"
+: "${KVMD_VER:?}" "${USTREAMER_VER:?}" "${PACKAGES_COMMIT:?}" "${DEB_REV:?}"
 src=/src
 out=/out
 work=/work
-rev=1+rpi3
+rev=$DEB_REV
 # Install Python bits to /usr/lib/python3/dist-packages + /usr/bin, not Debian's default /usr/local
 export DEB_PYTHON_INSTALL_LAYOUT=deb
 mkdir -p "$out" "$work"

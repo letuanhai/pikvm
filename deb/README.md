@@ -21,14 +21,28 @@ sudo apt install qemu-user-binfmt mmdebstrap arch-test   # once
 ./test.sh     # install + smoke test under emulation, CPU pinned to ARM1176
 ```
 
+## Release
+
+`.github/workflows/deb.yml` builds, runs `test.sh` and publishes a GitHub Release when a tag is pushed:
+
+```sh
+# bump DEB_REV in versions (zerow1 -> zerow2), commit, then
+git tag v4.234-zerow2 && git push origin v4.234-zerow2   # tag must be v$KVMD_VER-$DEB_REV
+```
+
+Package versions are `<upstream>-zerow<N>` (e.g. `kvmd 4.234-zerow2`), so `apt` upgrades over older builds.
+Updating the Pi is the same as installing: download the latest release and `apt install` it.
+
 ## Install on the Pi
 
 1. Flash **Raspberry Pi OS Lite (32-bit)** onto a *new* SD card (keep the old PiKVM card as a fallback).
    Set hostname, user, Wi-Fi and SSH in Raspberry Pi Imager.
-2. Copy `out/*.deb` over, then:
+2. Install the latest release (or `./ustreamer_*.deb ./kvmd_*.deb` from a local build):
    ```sh
    sudo apt update && sudo apt full-upgrade
-   sudo env KVMD_MSD_SIZE=8G apt install ./ustreamer_*.deb ./kvmd_*.deb   # MSD image size, default 4G
+   cd /tmp && curl -fsSL --remote-name-all "https://github.com/letuanhai/pikvm/releases/latest/download/{kvmd.deb,ustreamer.deb,SHA256SUMS}"
+   sha256sum -c SHA256SUMS
+   sudo env KVMD_MSD_SIZE=8G apt install ./ustreamer.deb ./kvmd.deb   # MSD image size, default 4G
    sudo kvmd-htpasswd set admin      # default is admin/admin
    sudo reboot
    ```
