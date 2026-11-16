@@ -1,0 +1,8 @@
+# >>> kvmd (managed by the kvmd package, removed on uninstall)
+[all]
+# From upstream v2-hdmi-zero2w boot config
+dtoverlay=cma,cma-96
+gpu_mem=96
+dtoverlay=tc358743,i2c_pins_28_29=1
+dtoverlay=dwc2,dr_mode=peripheral
+# <<< kvmd

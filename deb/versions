@@ -1,0 +1,5 @@
+# Pinned upstream releases. Not tracking upstream: bump by hand if ever needed.
+KVMD_VER=4.234
+USTREAMER_VER=6.67
+# pikvm/packages, for kvmd-webterm
+PACKAGES_COMMIT=aeccd69a1791112bf2a8a3f2f40e3f53204177d5

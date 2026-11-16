@@ -1,0 +1,10 @@
+# Optional features
+# kvmd-ipmi (upstream wants >= 1.6.0, trixie has 1.5.70). Not ipmitool: it pulls in openipmi,
+# whose init script fails on a Pi with no IPMI hardware.
+python3-pyghmi
+# kvmd-otgnet
+dnsmasq
+# Let's Encrypt
+certbot
+# vcgencmd for throttling info in the web UI
+raspi-utils

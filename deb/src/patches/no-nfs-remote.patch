@@ -1,0 +1,24 @@
+Disable the NFS remote for MSD: kvmd binds libnfs 6 (nfs_set_poll_timeout, new
+nfs_pread/nfs_pwrite argument order), trixie ships libnfs 5. Importing it crashes kvmd-nbd,
+and patching the binding would mean re-checking every call against the old ABI.
+HTTP, SMB, SFTP and NBD remotes are unaffected.
+
+--- kvmd/nbd/controller.py
++++ kvmd/nbd/controller.py
+@@ -59,7 +59,6 @@
+ from .remotes import BaseNbdRemote
+ from .remotes.http import NbdHttpRemote
+ from .remotes.smb import NbdSmbRemote
+-from .remotes.nfs import NbdNfsRemote
+ from .remotes.sftp import NbdSftpRemote
+ from .remotes.nbd import NbdKernelRemote
+ 
+@@ -81,7 +80,7 @@
+ class NbdController:
+     __REMOTES: Final[dict[str, Type[BaseNbdRemote]]] = {
+         scheme: cls
+-        for cls in [NbdHttpRemote, NbdSmbRemote, NbdNfsRemote, NbdSftpRemote, NbdKernelRemote]
++        for cls in [NbdHttpRemote, NbdSmbRemote, NbdSftpRemote, NbdKernelRemote]
+         for scheme in cls.get_schemes()
+     }
+ 

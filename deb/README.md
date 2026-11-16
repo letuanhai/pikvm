@@ -1,0 +1,79 @@
+# PiKVM on Raspberry Pi OS (Pi Zero W)
+
+`kvmd` + `ustreamer` packaged as .debs for **Raspberry Pi OS Lite 32-bit, trixie** (armv6), so the
+Zero W PiKVM runs on an OS that still gets security updates instead of the frozen last Arch image.
+
+Platform: HDMI-CSI (TC358743) + OTG HID/MSD, i.e. upstream `v2-hdmi-zero2w` adapted to the Zero W.
+Video: **H.264 via Direct mode** (`kvmd-media`, WebCodecs over the websocket). MJPEG is still there as a fallback.
+Janus/WebRTC is not packaged, and the WebRTC option is removed from the UI (Direct covers H.264;
+the Zero W's CSI bridge has no audio anyway). Includes the web terminal (upstream's `kvmd-webterm`, on ttyd).
+
+Measured on a Zero W over Wi-Fi: Direct H.264 ~24 fps; MJPEG ~8 fps (the last official armv6 image did ~4 fps).
+
+Pinned to kvmd 4.234 / ustreamer 6.67 / pikvm/packages (for webterm) in `versions`. It doesn't track upstream.
+
+## Build
+
+```sh
+sudo apt install qemu-user-binfmt mmdebstrap arch-test   # once
+./rootfs.sh   # once: RPi OS trixie armv6 rootfs -> docker image rpios-trixie-armv6
+./build.sh    # -> out/ustreamer_*.deb out/kvmd_*.deb
+./test.sh     # install + smoke test under emulation, CPU pinned to ARM1176
+```
+
+## Install on the Pi
+
+1. Flash **Raspberry Pi OS Lite (32-bit)** onto a *new* SD card (keep the old PiKVM card as a fallback).
+   Set hostname, user, Wi-Fi and SSH in Raspberry Pi Imager.
+2. Copy `out/*.deb` over, then:
+   ```sh
+   sudo apt update && sudo apt full-upgrade
+   sudo env KVMD_MSD_SIZE=8G apt install ./ustreamer_*.deb ./kvmd_*.deb   # MSD image size, default 4G
+   sudo kvmd-htpasswd set admin      # default is admin/admin
+   sudo reboot
+   ```
+3. Open `https://<host>/` (it has to be HTTPS: browsers only allow WebCodecs/Direct H.264 in a secure context).
+   **System** menu → video mode **Direct** (picked automatically) → tune **H.264 kbps** (default 5000) and **gop**.
+
+Tailscale installs as usual next to it. kvmd-nginx owns :80/:443, so other web services need other ports.
+
+## What the package changes on the OS
+
+| What | Where | Undone by |
+|---|---|---|
+| Overlays (`tc358743`, `dwc2` peripheral, `cma-96`, `gpu_mem=96`) | marked block at the end of `/boot/firmware/config.txt` (backup in `config.txt.kvmd-bak`) | `apt remove` |
+| PST (64M) and MSD (`KVMD_MSD_SIZE`) as loop-mounted ext4 images | `/var/lib/kvmd/images/*.img`, `/etc/fstab` lines for `/var/lib/kvmd/images/*` | `apt purge` |
+| users/groups, udev rules, modules-load, sysctl, sudoers | `/usr/lib/...`, `/etc/sudoers.d/99_kvmd` | `apt remove` |
+| stock `nginx.service` disabled, if it only serves the default site | | – |
+| Debian's standalone `ttyd.service` (lo:7681) disabled, if it has the default config | | – |
+| enabled: `kvmd-otg kvmd-pm kvmd-tc358743 kvmd-pst kvmd-nbd kvmd kvmd-media kvmd-nginx kvmd-webterm` | | `apt remove` |
+
+Settings go in `/etc/kvmd/override.yaml`, same as on PiKVM OS. Not ported, because they're PiKVM-OS only:
+`kvmd-bootconfig` (`/boot/pikvm.txt`), read-only rootfs (`rw`/`ro`), `pikvm-update`.
+
+## Deviations from upstream
+
+- **Python 3.13**: kvmd 4.234 targets 3.14 and relies on its lazy annotations (PEP 649).
+  `src/py313-compat.py` adds `from __future__ import annotations` to every module at build time.
+- **Zero W CSI address**: udev rule uses `20801000.csi` (BCM2835) instead of `3f801000.csi` (Zero 2 W).
+- **PST/MSD**: loop images instead of dedicated partitions; the remount helpers work unchanged.
+  Not mounted `ro` in fstab, because a read-only loop device can't be remounted RW later.
+- **No NFS remote for MSD** (`src/patches/no-nfs-remote.patch`): kvmd binds libnfs 6's ABI, trixie has libnfs 5.
+  HTTP/SMB/SFTP/NBD remote images still work.
+- **OTG without PiKVM's kernel** (`src/patches/otg-optional-cdrom-inquiry.patch`): `lun.0/inquiry_string_cdrom`
+  only exists in PiKVM's patched kernel and failed `kvmd-otg` (so no keyboard/mouse). It's now optional, like
+  `no_out_endpoint`; in CD-ROM mode the host just sees the flash-drive inquiry string.
+- **WebRTC option hidden** (`src/patches/hide-webrtc-mode.patch`): without Janus it was selectable and showed a blank stream.
+- **Web terminal on ttyd 1.7.4** (trixie; upstream wants 1.7.7, the flags used are older). Its default WebGL renderer
+  leaves a blank terminal on some mobile browsers (Samsung Internet), so a drop-in sets `-t rendererType=dom`.
+  Override with `KVMD_WEBTERM_ARGS=...` in `/etc/conf.d/kvmd-webterm`.
+- `python3-pyghmi` (IPMI) and `python3-luma.oled` (OLED) are only Recommends: trixie's versions are older than upstream wants.
+  `ipmitool` isn't recommended: it pulls in `openipmi`, whose init script fails without IPMI hardware.
+
+## Testing
+
+`./test.sh` boots the packages in emulation with the CPU pinned to ARM1176, so armv7-only code fails like it
+would on the Zero W. systemd can't run as PID 1 under qemu-user, so units are verified with `systemd-analyze`
+and their `ExecStart`s are run as their `User=`. It covers install/upgrade/purge, the storage images and
+remount helpers, nginx/auth/API, Direct H.264 websocket, web terminal, and upstream's unit tests on Python 3.13.
+Not covered (needs the Pi): CSI capture, hardware H.264/JPEG encoding, OTG HID/MSD, GPIO/ATX.

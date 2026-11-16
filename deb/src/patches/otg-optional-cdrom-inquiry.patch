@@ -1,0 +1,15 @@
+lun.0/inquiry_string_cdrom comes from a PiKVM kernel patch; the stock Raspberry Pi kernel only has
+inquiry_string, and writing the missing attribute fails kvmd-otg (EACCES from configfs).
+Mark it optional like no_out_endpoint. Effect: in CD-ROM mode the host sees the flash inquiry string.
+
+--- kvmd/apps/otg/__init__.py
++++ kvmd/apps/otg/__init__.py
+@@ -337,7 +337,7 @@
+         _write(join(func_path, "lun.0/ro"), int(not rw))
+         _write(join(func_path, "lun.0/removable"), int(removable))
+         _write(join(func_path, "lun.0/nofua"), int(not fua))
+-        _write(join(func_path, "lun.0/inquiry_string_cdrom"), inquiry_string_cdrom)
++        _write(join(func_path, "lun.0/inquiry_string_cdrom"), inquiry_string_cdrom, optional=True)
+         _write(join(func_path, "lun.0/inquiry_string"), inquiry_string_flash)
+         if image_path:
+             _write(join(func_path, "lun.0/file"), image_path)

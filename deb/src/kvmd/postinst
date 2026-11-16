@@ -1,0 +1,87 @@
+#!/bin/bash
+# Debian port of upstream kvmd.install + platform.install, minus PiKVM-OS/Arch migrations.
+set -e
+[ "$1" = configure ] || exit 0
+
+SERVICES="kvmd-otg kvmd-pm kvmd-tc358743 kvmd-pst kvmd-nbd kvmd kvmd-media kvmd-nginx kvmd-webterm"
+BOOT_CONFIG=/boot/firmware/config.txt
+IMAGES=/var/lib/kvmd/images
+MSD_SIZE=${KVMD_MSD_SIZE:-4G}
+
+echo "==> Ensuring KVMD users and groups ..."
+systemd-sysusers /usr/lib/sysusers.d/kvmd.conf /usr/lib/sysusers.d/kvmd-webterm.conf
+# https://github.com/systemd/systemd/issues/13522
+for user in $(cat /usr/lib/sysusers.d/kvmd{,-webterm}.conf | grep '^u ' | awk '{print $2}'); do
+	usermod --expiredate= "$user" >/dev/null
+done
+# ttyd's shell runs as kvmd-webterm with this as cwd/home
+[ -d /home/kvmd-webterm ] || install -d -o kvmd-webterm -g kvmd-webterm -m 700 /home/kvmd-webterm
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/kvmd.conf || true
+
+chown kvmd:kvmd /etc/kvmd/htpasswd /etc/kvmd/totp.secret
+chown kvmd-ipmi:kvmd-ipmi /etc/kvmd/ipmipasswd
+chown kvmd-vnc:kvmd-vnc /etc/kvmd/vncpasswd
+chmod 600 /etc/kvmd/*passwd
+
+for target in nginx vnc; do
+	if [ ! -e "/etc/kvmd/$target/ssl/server.crt" ]; then
+		echo "==> Generating KVMD-$target certificate ..."
+		if [ $target = vnc ]; then kvmd-gencert --do-the-thing --vnc; else kvmd-gencert --do-the-thing; fi >/dev/null 2>&1
+	fi
+	chown root:root "/etc/kvmd/$target/ssl"
+	for f in server.key:440 server.crt:444; do
+		path="/etc/kvmd/$target/ssl/${f%:*}"
+		if [ ! -L "$path" ]; then
+			chown "root:kvmd-$target" "$path"
+			chmod "${f#*:}" "$path"
+		fi
+	done
+done
+
+# PiKVM OS keeps PST and MSD on their own partitions and remounts them RO/RW.
+# Here they are loop-mounted ext4 images on the rootfs, so the remount helpers work unchanged.
+# Not "ro" in fstab: a loop device set up read-only can't be remounted RW later.
+make_image() {  # $1=name $2=size $3=fstab options
+	local img="$IMAGES/$1.img" mnt="/var/lib/kvmd/$1"
+	if [ ! -e "$img" ]; then
+		echo "==> Creating $img ($2) ..."
+		truncate -s "$2" "$img"
+		mkfs.ext4 -q -m 0 -L "kvmd-$1" "$img"
+	fi
+	if ! grep -q "^$img " /etc/fstab; then
+		# No trailing comment: kvmd's fstab parser wants exactly 6 fields
+		echo "$img $mnt ext4 loop,nodev,nosuid,noexec,errors=remount-ro,$3 0 0" >> /etc/fstab
+	fi
+}
+mkdir -p "$IMAGES"
+make_image pst 64M "X-kvmd.pst-user=kvmd-pst,X-kvmd.pst-group=kvmd-pst"
+# ponytail: sparse image, sized once at install; resize2fs it by hand to grow
+make_image msd "$MSD_SIZE" "X-kvmd.otgmsd-user=kvmd"
+
+if [ -f "$BOOT_CONFIG" ] && ! grep -q '^# >>> kvmd' "$BOOT_CONFIG"; then
+	echo "==> Adding PiKVM settings to $BOOT_CONFIG ..."
+	cp "$BOOT_CONFIG" "$BOOT_CONFIG.kvmd-bak"
+	{ echo; cat /usr/share/kvmd/boot-config.txt; } >> "$BOOT_CONFIG"
+fi
+
+# Stock nginx would grab :80/:443 before kvmd-nginx. Only touch it if it is still the default site.
+if [ "$(ls /etc/nginx/sites-enabled 2>/dev/null)" = default ]; then
+	systemctl disable --now nginx.service >/dev/null 2>&1 || true
+elif systemctl is-enabled nginx.service >/dev/null 2>&1; then
+	echo "!!! nginx.service is enabled with custom sites; it will conflict with kvmd-nginx on :80/:443"
+fi
+
+# Debian's ttyd package enables a standalone terminal on lo:7681; kvmd-webterm runs its own instance
+if grep -qx 'TTYD_OPTIONS="-i lo -p 7681 -O login"' /etc/default/ttyd 2>/dev/null; then
+	systemctl disable --now ttyd.service >/dev/null 2>&1 || true
+fi
+
+systemctl daemon-reload || true
+udevadm control --reload >/dev/null 2>&1 || true
+systemctl enable $SERVICES >/dev/null 2>&1
+if [ -z "$2" ]; then
+	echo "==> Done. Reboot to load the CSI/OTG overlays, then open https://<this-host>/"
+	echo "!!! Default login is admin/admin: change it with 'kvmd-htpasswd set admin'"
+else
+	systemctl try-restart $SERVICES || true
+fi

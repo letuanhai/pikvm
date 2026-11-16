@@ -1,0 +1,14 @@
+#!/bin/bash
+set -e
+BOOT_CONFIG=/boot/firmware/config.txt
+case "$1" in
+	remove)
+		[ ! -f "$BOOT_CONFIG" ] || sed -i '/^# >>> kvmd/,/^# <<< kvmd/d' "$BOOT_CONFIG"
+		systemctl daemon-reload || true
+		;;
+	purge)
+		# Images hold uploaded ISOs and persistent data, so only drop them on purge
+		sed -i '\|^/var/lib/kvmd/images/|d' /etc/fstab
+		rm -rf /var/lib/kvmd/images /etc/kvmd/nginx/ssl /etc/kvmd/vnc/ssl
+		;;
+esac

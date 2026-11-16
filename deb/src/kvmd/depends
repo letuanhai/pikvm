@@ -1,0 +1,47 @@
+# Debian names for upstream PKGBUILD depends= (kvmd 4.234). Only what kvmd needs on this platform.
+python3 (>= 3.13~)
+python3-ruamel.yaml
+python3-aiohttp
+python3-aiofiles
+python3-async-lru
+python3-passlib
+python3-bcrypt
+python3-pyotp
+python3-qrcode
+python3-serial
+python3-serial-asyncio
+python3-spidev
+python3-setproctitle
+python3-psutil
+python3-netifaces
+python3-systemd
+python3-dbus
+python3-dbus-next
+python3-pygments
+python3-pampy
+python3-pil
+python3-xlib
+libxkbcommon0
+python3-six
+python3-pyrad
+python3-ldap
+python3-smbc
+python3-paramiko
+python3-zstandard
+python3-mako
+python3-usb
+python3-pyudev
+python3-evdev
+python3-libgpiod (>= 2.1)
+libfreetype6
+v4l-utils
+nginx
+# kvmd-webterm (upstream wants >= 1.7.7, trixie has 1.7.4; the flags it uses are older)
+ttyd
+openssl
+sudo
+iptables
+iproute2
+e2fsprogs
+mount
+systemd

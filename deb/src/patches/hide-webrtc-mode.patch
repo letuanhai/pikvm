@@ -1,0 +1,15 @@
+Hide the WebRTC stream mode: Janus isn't packaged (Direct H.264 covers it on this platform, and
+the Zero W CSI bridge has no audio). The radio is static HTML, so without this it's selectable
+and shows a blank stream. Nothing references the element by id.
+
+--- web/kvm/index.html
++++ web/kvm/index.html
+@@ -314,8 +314,6 @@
+               <td><a target="_blank" href="https://docs.pikvm.org/webrtc">Video mode</a>:</td>
+               <td>
+                     <div class="radio-box">
+-                          <input type="radio" id="stream-mode-radio-janus" name="stream-mode-radio" value="janus">
+-                          <label for="stream-mode-radio-janus">WebRTC<br>H.264</label>
+                           <input type="radio" id="stream-mode-radio-media" name="stream-mode-radio" value="media">
+                           <label for="stream-mode-radio-media">Direct<br>H.264</label>
+                           <input type="radio" id="stream-mode-radio-mjpeg" name="stream-mode-radio" value="mjpeg" checked>
