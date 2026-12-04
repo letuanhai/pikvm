@@ -35,6 +35,18 @@ Updating the Pi is the same as installing: download the latest release and `apt 
 
 ## Install on the Pi
 
+Unattended, from Linux or macOS: `./setup-sd.sh` downloads and verifies Raspberry Pi OS Lite 32-bit, flashes the SD card
+(root 4G + the MSD size you pick: 4G by default needs a 16 GB card, 0 fits on 8 GB), and preseeds cloud-init (user, SSH key, Wi-Fi, timezone) plus a first-boot script that does the steps below,
+`tailscale up` and makes the OS [read-only](#read-only-os). It asks for what it needs (or takes `PIKVM_*` env vars, see
+the header; `PIKVM_DEBS=out` installs a local build).
+SSH: enter keys one per line (a key file path or a pasted public key; a file may hold several keys), then an empty
+line to finish. An empty first line takes `~/.ssh/id_*.pub`, `-` means none (password login).
+Wi-Fi: the SSID defaults to the network this machine is on; leave the password empty to read it from the macOS
+Keychain (approve the dialog) or NetworkManager. First boot takes ~30-60 min, log in `/var/log/pikvm-firstboot.log`;
+secrets are deleted from the boot partition when it's done.
+
+By hand (no read-only OS):
+
 1. Flash **Raspberry Pi OS Lite (32-bit)** onto a *new* SD card (keep the old PiKVM card as a fallback).
    Set hostname, user, Wi-Fi and SSH in Raspberry Pi Imager.
 2. Install the latest release (or `./ustreamer_*.deb ./kvmd_*.deb` from a local build):
@@ -42,7 +54,7 @@ Updating the Pi is the same as installing: download the latest release and `apt 
    sudo apt update && sudo apt full-upgrade
    cd /tmp && curl -fsSL --remote-name-all "https://github.com/letuanhai/pikvm/releases/latest/download/{kvmd.deb,ustreamer.deb,SHA256SUMS}"
    sha256sum -c SHA256SUMS
-   sudo env KVMD_MSD_SIZE=8G apt install ./ustreamer.deb ./kvmd.deb   # MSD image size, default 4G
+   sudo env KVMD_MSD_SIZE=8G apt install ./ustreamer.deb ./kvmd.deb   # MSD image size, default 4G, 0 = none
    sudo kvmd-htpasswd set admin      # default is admin/admin
    sudo reboot
    ```
@@ -62,8 +74,46 @@ Tailscale installs as usual next to it. kvmd-nginx owns :80/:443, so other web s
 | Debian's standalone `ttyd.service` (lo:7681) disabled, if it has the default config | | – |
 | enabled: `kvmd-otg kvmd-pm kvmd-tc358743 kvmd-pst kvmd-nbd kvmd kvmd-media kvmd-nginx kvmd-webterm` | | `apt remove` |
 
+If `/etc/fstab` already mounts `/var/lib/kvmd/pst` or `/var/lib/kvmd/msd` (own partitions, as `setup-sd.sh` makes them),
+no image is created for it.
+
 Settings go in `/etc/kvmd/override.yaml`, same as on PiKVM OS. Not ported, because they're PiKVM-OS only:
-`kvmd-bootconfig` (`/boot/pikvm.txt`), read-only rootfs (`rw`/`ro`), `pikvm-update`.
+`kvmd-bootconfig` (`/boot/pikvm.txt`), the `rw`/`ro` commands, `pikvm-update`.
+
+## Read-only OS
+
+`setup-sd.sh` makes the card survive power cuts (e.g. a Pi powered from a server's USB port):
+
+- **Root** runs on Raspberry Pi OS's overlay file system (`overlayroot`): the SD card's root partition is never
+  written, changes live in RAM and are gone after a reboot. `cmdline.txt` has `overlayroot=tmpfs:recurse=0`; without
+  `recurse=0` overlayroot would put PST/MSD under the RAM overlay too. Toggle it with `pikvm-overlay on|off`, not
+  `raspi-config` (which can't remove the `:recurse=0` form).
+- **`/boot/firmware`** is mounted read-only.
+- **PST** (64M, kvmd's persistent settings store) and **MSD** (virtual USB drive images, size asked by `setup-sd.sh`,
+  default 4G) are their own ext4 partitions `LABEL=kvmd-pst`/`kvmd-msd`, mounted `ro`. kvmd remounts them rw only while
+  writing, like on PiKVM OS. Card space after MSD stays unallocated. MSD size 0: no MSD partition, and
+  `/etc/kvmd/override.d/90-no-msd.yaml` sets `kvmd.msd.type: disabled` (no USB storage on the target either).
+- **Swap** is zram only (`/etc/rpi/swap.conf.d/90-pikvm.conf`); journald logs are in RAM.
+- **Tailscale** state is written at first boot, before the overlay is on. Later key rotations wouldn't be saved, so use a
+  tagged auth key (no key expiry) or disable key expiry for the device.
+- **Clock**: no RTC, and the saved clock is frozen too, so until NTP syncs each boot starts at the first-boot date.
+
+Changing something permanently (password, `override.yaml`):
+
+```sh
+sudo overlayroot-chroot              # shell on the real root partition
+kvmd-htpasswd set admin; exit
+sudo reboot                          # the running system only sees the change after a reboot
+```
+
+Upgrading (`apt` needs a writable root, and kernel/kvmd upgrades write to `/boot/firmware`):
+
+```sh
+sudo pikvm-overlay off && sudo reboot
+sudo mount -o remount,rw /boot/firmware      # stays ro in fstab
+sudo apt update && sudo apt full-upgrade
+sudo pikvm-overlay on && sudo reboot
+```
 
 ## Deviations from upstream
 

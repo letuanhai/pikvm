@@ -3,6 +3,6 @@ KVMD_VER=4.234
 USTREAMER_VER=6.67
 # Debian revision for both packages: "zerow" + build counter. Bump for every release;
 # the git tag must be v$KVMD_VER-$DEB_REV (e.g. v4.234-zerow1).
-DEB_REV=zerow1
+DEB_REV=zerow2
 # pikvm/packages, for kvmd-webterm
 PACKAGES_COMMIT=aeccd69a1791112bf2a8a3f2f40e3f53204177d5

@@ -150,6 +150,20 @@ check "config.txt block removed" bash -c "! docker exec $name grep -q 'kvmd' /bo
 check "fstab entries removed" bash -c "! docker exec $name grep -q 'kvmd' /etc/fstab"
 check "original config.txt intact" pi grep -q '^dtoverlay=vc4-kms-v3d' /boot/firmware/config.txt
 
+echo "==> Install with PST/MSD on their own partitions (setup-sd.sh's read-only layout)"
+pi sh -c 'printf "LABEL=kvmd-pst /var/lib/kvmd/pst ext4 nodev,nosuid,noexec,ro,errors=remount-ro,X-kvmd.pst-user=kvmd-pst,X-kvmd.pst-group=kvmd-pst 0 2\nLABEL=kvmd-msd /var/lib/kvmd/msd ext4 nodev,nosuid,noexec,ro,errors=remount-ro,X-kvmd.otgmsd-user=kvmd 0 2\n" >> /etc/fstab'
+check "reinstall" pi sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /opt/debs/*.deb'
+check "no image files created" bash -c "! docker exec $name ls /var/lib/kvmd/images/pst.img /var/lib/kvmd/images/msd.img"
+check "fstab untouched (2 kvmd lines)" test "$(pi grep -c kvmd /etc/fstab)" = 2
+check "kvmd config validates" pi kvmd -m
+
+echo "==> Install with MSD disabled (KVMD_MSD_SIZE=0, setup-sd.sh with MSD size 0)"
+pi sh -c 'sed -i "/kvmd-msd/d" /etc/fstab && printf "kvmd:\n    msd:\n        type: disabled\n" > /etc/kvmd/override.d/90-no-msd.yaml'
+check "reinstall" pi sh -c 'KVMD_MSD_SIZE=0 DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall --no-install-recommends /opt/debs/kvmd_*.deb'
+check "no msd image created" bash -c "! docker exec $name ls /var/lib/kvmd/images/msd.img"
+check "fstab untouched (1 kvmd line)" test "$(pi grep -c kvmd /etc/fstab)" = 1
+check "kvmd config validates with msd disabled" pi sh -c 'kvmd -m | grep -A1 "^    msd:" | grep -q "type: disabled"'
+
 if [ $fail != 0 ]; then
 	for u in kvmd-pst kvmd-nbd kvmd kvmd-media kvmd-webterm kvmd-nginx; do docker exec "$name" cat "/tmp/$u.log" > "out/$u.log" 2>/dev/null || true; done
 	echo "==> service logs saved to out/*.log"

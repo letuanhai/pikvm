@@ -43,6 +43,11 @@ done
 # Not "ro" in fstab: a loop device set up read-only can't be remounted RW later.
 make_image() {  # $1=name $2=size $3=fstab options
 	local img="$IMAGES/$1.img" mnt="/var/lib/kvmd/$1"
+	# Mounted from somewhere else already (e.g. its own partition, see setup-sd.sh): use that
+	if awk -v m="$mnt" -v i="$img" '$1 !~ /^#/ && $2 == m && $1 != i {f = 1} END {exit !f}' /etc/fstab; then
+		echo "==> $mnt has its own /etc/fstab entry, not creating $img"
+		return
+	fi
 	if [ ! -e "$img" ]; then
 		echo "==> Creating $img ($2) ..."
 		truncate -s "$2" "$img"
@@ -56,7 +61,8 @@ make_image() {  # $1=name $2=size $3=fstab options
 mkdir -p "$IMAGES"
 make_image pst 64M "X-kvmd.pst-user=kvmd-pst,X-kvmd.pst-group=kvmd-pst"
 # ponytail: sparse image, sized once at install; resize2fs it by hand to grow
-make_image msd "$MSD_SIZE" "X-kvmd.otgmsd-user=kvmd"
+# KVMD_MSD_SIZE=0: no MSD (set kvmd.msd.type: disabled in override.yaml)
+[ "$MSD_SIZE" = 0 ] || make_image msd "$MSD_SIZE" "X-kvmd.otgmsd-user=kvmd"
 
 if [ -f "$BOOT_CONFIG" ] && ! grep -q '^# >>> kvmd' "$BOOT_CONFIG"; then
 	echo "==> Adding PiKVM settings to $BOOT_CONFIG ..."
