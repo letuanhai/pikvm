@@ -55,8 +55,24 @@ wifi_ssid() {
 	if [ "$OS" = Darwin ]; then
 		local i; i=$(networksetup -listallhardwareports 2>/dev/null | awk '/Wi-Fi|AirPort/ {getline; print $2; exit}') || true
 		i=${i:-en0}
-		# Newer macOS redacts the SSID in some of these, so try each
-		s=$(ipconfig getsummary "$i" 2>/dev/null | sed -n 's/^ *SSID : //p' | head -1) || true
+		# macOS 14.4+ redacts the SSID everywhere unless the terminal has Location Services access, but the
+		# scan record of the current network that configd keeps (an NSKeyedArchiver plist) still holds it
+		local rec j
+		rec=$(echo "show State:/Network/Interface/$i/AirPort" | scutil 2>/dev/null | sed -n 's/^ *CachedScanRecord : <data> 0x//p') || true
+		if [ -n "$rec" ]; then
+			# $objects index of the value stored under "SSID_STR" in the top-level dict
+			j=$(printf %s "$rec" | xxd -r -p | plutil -p - 2>/dev/null | awk '
+				/^    [0-9]+ => "SSID_STR"$/ { key = $1 }
+				done { next }
+				/"NS.keys" =>/ { sec = "k"; next }
+				/"NS.objects" =>/ { sec = "o"; next }
+				sec != "" && /value = [0-9]+\}/ { v = $0; sub(/.*value = /, "", v); sub(/\}.*/, "", v); if (sec == "k") K[$1] = v; else O[$1] = v; next }
+				sec != "" && /^      \]/ { if (sec == "o") done = 1; sec = "" }
+				END { if (key != "") for (n in K) if (K[n] == key) print O[n] }') || true
+			[ -z "$j" ] || s=$(printf %s "$rec" | xxd -r -p | plutil -extract "\$objects.$j" raw -o - - 2>/dev/null) || s=
+		fi
+		# Older macOS: these work (newer ones redact the SSID in some of them, so try each)
+		[ -n "$s" ] || s=$(ipconfig getsummary "$i" 2>/dev/null | sed -n 's/^ *SSID : //p' | head -1) || true
 		[ -n "$s" ] && [ "$s" != "<redacted>" ] || s=$(networksetup -getairportnetwork "$i" 2>/dev/null | sed -n 's/^Current Wi-Fi Network: //p')
 		[ -n "$s" ] && [ "$s" != "<redacted>" ] || s=$(system_profiler SPAirPortDataType 2>/dev/null |
 			awk '/Current Network Information:/ {getline; sub(/^ */, ""); sub(/:$/, ""); print; exit}')
